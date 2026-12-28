@@ -71,3 +71,7 @@ async function readBody(req) {
   for await (const c of req) s += c;
   try { return JSON.parse(s || '{}'); } catch { return {}; }
 }
+
+
+
+export const maxDuration = 30;
