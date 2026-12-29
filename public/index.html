@@ -66,17 +66,22 @@ function escapeHtml(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;',
 $('loadTowns').onclick=async()=>{
  try{setStatus('NFSA से जिले के टाउन लोड हो रहे हैं…');$('loadTowns').disabled=true;
  const val=$('districtVal').value.trim();if(!val)throw Error('District val भरें।');
- const d=await api('/api/towns?val='+encodeURIComponent(val));towns=d.towns;fillSelect($('town'),towns,'name','val');$('townCount').textContent=d.count;$('loadShops').disabled=false;setStatus(d.count+' टाउन सफलतापूर्वक मिले।');
+ const d=await api('/api/towns?val='+encodeURIComponent(val));towns=d.towns;resetShops();fillSelect($('town'),towns,'name','val');$('townCount').textContent=d.count;$('loadShops').disabled=false;setStatus(d.count+' टाउन सफलतापूर्वक मिले।');
  }catch(e){setStatus(e.message,true)}finally{$('loadTowns').disabled=false}
 };
 $('loadShops').onclick=async()=>{
  try{const i=$('town').value;if(i==='')throw Error('पहले टाउन चुनें।');setStatus('दुकानों की सूची लोड हो रही है…');$('loadShops').disabled=true;
- const d=await api('/api/shops?val='+encodeURIComponent(towns[Number(i)].val));shops=d.shops;fillSelect($('shop'),shops,'shop_name','shop_name');$('shop').disabled=false;$('loadCards').disabled=false;setStatus(d.count+' दुकानें मिलीं।');
+ const d=await api('/api/shops?val='+encodeURIComponent(towns[Number(i)].val));resetCards();shops=d.shops;fillSelect($('shop'),shops,'shop_name','shop_name');$('shop').disabled=false;$('loadCards').disabled=false;setStatus(d.count+' दुकानें मिलीं।');
  }catch(e){setStatus(e.message,true)}finally{$('loadShops').disabled=false}
 };
+function resetCards(){phh=[];aay=[];$('rows').innerHTML='<tr><td colspan="8" class="text-slate-500">अभी डेटा लोड नहीं हुआ।</td></tr>';$('rowCount').textContent='';$('phhCount').textContent='—';$('aayCount').textContent='—';$('download').disabled=true;}
+function resetShops(){shops=[];$('shop').innerHTML='<option value="">पहले दुकानें लोड करें</option>';$('shop').disabled=true;$('loadCards').disabled=true;resetCards();}
+$('town').onchange=resetShops;
+$('shop').onchange=resetCards;
+$('districtVal').oninput=()=>{towns=[];$('town').innerHTML='<option value="">पहले टाउन लोड करें</option>';$('townCount').textContent='—';$('loadShops').disabled=true;resetShops();};
 $('loadCards').onclick=async()=>{
  try{const i=$('shop').value;if(i==='')throw Error('पहले दुकान चुनें।');const s=shops[Number(i)];if(!s.phh_val&&!s.aay_val)throw Error('इस दुकान के PHH/AAY लिंक नहीं मिले।');
- setStatus('PHH और AAY कार्ड लोड हो रहे हैं…');$('loadCards').disabled=true;phh=[];aay=[];
+ setStatus('PHH और AAY कार्ड लोड हो रहे हैं…');$('loadCards').disabled=true;resetCards();
  const jobs=[];if(s.phh_val)jobs.push(api('/api/cards?val='+encodeURIComponent(s.phh_val)+'&type=PHH').then(x=>phh=x.cards));
  if(s.aay_val)jobs.push(api('/api/cards?val='+encodeURIComponent(s.aay_val)+'&type=AAY').then(x=>aay=x.cards));
  await Promise.all(jobs);render();$('download').disabled=!(phh.length||aay.length);$('phhCount').textContent=phh.length;$('aayCount').textContent=aay.length;setStatus('डेटा सफलतापूर्वक लोड हुआ। कुल '+(phh.length+aay.length)+' कार्ड।');

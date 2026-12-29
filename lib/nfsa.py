@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import time
-from urllib.parse import urljoin, urlparse, parse_qs
+from urllib.parse import urljoin, urlparse, unquote
 from requests import Session
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
@@ -12,7 +12,7 @@ from bs4 import BeautifulSoup
 BASE = "https://nfsa.up.gov.in/Food/citizen/"
 FCS_HOME = "https://fcs.up.gov.in/"
 DEFAULT_PAGE = urljoin(BASE, "Default.aspx")
-TIMEOUT = (12, 35)
+TIMEOUT = (8, 25)
 
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -32,7 +32,7 @@ class NFSAError(Exception):
 def new_session():
     s = Session()
     retry = Retry(
-        total=2, connect=2, read=1, backoff_factor=0.7,
+        total=1, connect=1, read=0, backoff_factor=0.7,
         status_forcelist=(429, 500, 502, 503, 504),
         allowed_methods=frozenset(["GET"])
     )
@@ -86,20 +86,14 @@ def _href_val(anchor):
     if not href:
         return None
     # Handles query-string links and ASP.NET javascript postback-like URL parameters.
-    parsed = urlparse(urljoin(BASE, href))
-    vals = parse_qs(parsed.query)
-    for key in ("val", "VAL", "Val"):
-        if vals.get(key):
-            return vals[key][0]
-    match = re.search(r"""(?:val|VAL)\s*=\s*['"]?([^&'"#)]+)""", href, re.I)
-    if match:
-        return match.group(1)
-    # Some pages use a direct encoded value as the first query argument.
-    if parsed.query:
-        first = parsed.query.split("&", 1)[0]
-        if "=" in first:
-            return first.split("=", 1)[1]
-    return None
+    # unquote() keeps "+" as "+"; parse_qs() would turn it into a space and break base64 values.
+    query = urlparse(urljoin(BASE, href)).query
+    for part in query.split("&"):
+        key, sep, value = part.partition("=")
+        if sep and key.lower() == "val" and value:
+            return unquote(value)
+    match = re.search(r"""val\s*=\s*['"]?([^&'"#)]+)""", href, re.I)
+    return unquote(match.group(1)) if match else None
 
 def _table_rows(soup, table_id):
     table = soup.find("table", id=table_id)
@@ -148,7 +142,8 @@ def parse_shops(html):
         aay_anchor = cells[4].find("a", href=True)
         phh_val = _href_val(phh_anchor)
         aay_val = _href_val(aay_anchor)
-        if not shop_name and not (phh_val or aay_val):
+        # Skip total/summary rows: a real shop row has at least one card link.
+        if not (phh_val or aay_val):
             continue
         output.append({
             "shop_name": shop_name or "दुकान",

@@ -1,7 +1,11 @@
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 import json
-from nfsa import BASE, new_session, fetch, parse_shops, json_error
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from lib.nfsa import BASE, new_session, fetch, parse_shops, json_error
 
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -21,6 +25,5 @@ class handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
-        self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
