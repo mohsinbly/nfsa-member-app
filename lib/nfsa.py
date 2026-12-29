@@ -1,6 +1,7 @@
 """Shared NFSA scraper helpers for Vercel Python functions."""
 from __future__ import annotations
 
+import base64
 import re
 import time
 from urllib.parse import urljoin, urlparse, unquote
@@ -128,6 +129,18 @@ def parse_towns(html):
         raise NFSAError("District page से कोई town नहीं मिला; table IDs/HTML जाँचें।", "parse")
     return output
 
+def _shop_id(code, val):
+    """Long numeric code from the table if present, else the one inside the link value."""
+    if re.fullmatch(r"\d{6,}", code):
+        return code
+    try:
+        text = base64.b64decode(val + "=" * (-len(val) % 4)).decode("utf-8", "ignore")
+    except ValueError:
+        return ""
+    match = re.search(r"#X#(\d+)", text)
+    return match.group(1) if match else ""
+
+
 def parse_shops(html):
     soup = BeautifulSoup(html, "lxml")
     rows = _table_rows(soup, "tbldata")
@@ -148,6 +161,7 @@ def parse_shops(html):
         output.append({
             "shop_name": shop_name or "दुकान",
             "shop_code": _clean(cells[0].get_text(" ", strip=True)),
+            "shop_id": _shop_id(_clean(cells[0].get_text(" ", strip=True)), phh_val or aay_val),
             "phh_count": _clean(cells[2].get_text(" ", strip=True)),
             "phh_val": phh_val,
             "aay_count": _clean(cells[4].get_text(" ", strip=True)),
@@ -186,3 +200,50 @@ def json_error(exc):
     if isinstance(exc, NFSAError):
         return {"ok": False, "stage": exc.stage, "error": str(exc), "upstream_status": exc.status}
     return {"ok": False, "stage": "internal", "error": str(exc)}
+
+
+PAGE_RE = re.compile(r"Report[A-Za-z_]+\.aspx", re.I)
+CARD_PAGE = "reportregidwise.aspx"
+
+
+def _link(anchor):
+    """(page, val) for a report link, otherwise None."""
+    page = urlparse(urljoin(BASE, anchor.get("href", ""))).path.rsplit("/", 1)[-1]
+    val = _href_val(anchor)
+    return (page, val) if val and PAGE_RE.fullmatch(page) else None
+
+
+def parse_districts(html):
+    out = []
+    for a in BeautifulSoup(html, "lxml").find_all("a", href=True):
+        link = _link(a)
+        if link and link[0].lower() == "reportdistrictwise.aspx":
+            out.append({"name": _clean(a.get_text(" ", strip=True)), "page": link[0], "val": link[1]})
+    if not out:
+        raise NFSAError("Default page से कोई जिला नहीं मिला।", "parse")
+    return out
+
+
+def parse_level(html):
+    """Return ("shops", rows) or ("places", rows), whichever the page holds."""
+    soup = BeautifulSoup(html, "lxml")
+    links = [(a, _link(a)) for a in soup.find_all("a", href=True)]
+    if any(l and l[0].lower() == CARD_PAGE for _, l in links):
+        return "shops", parse_shops(html)
+    out, seen = [], set()
+    for a, link in links:
+        tr = a.find_parent("tr")
+        if not link or not tr or link in seen:
+            continue
+        row = tr.find_all("a", href=True)
+        if a is not row[0]:  # one entry per table row
+            continue
+        seen.add(link)
+        texts = [_clean(a.get_text(" ", strip=True))] + [_clean(c.get_text(" ", strip=True)) for c in tr.find_all("td")]
+        name = next((t for t in texts if t and not t.replace(",", "").replace(".", "").isdigit()), texts[0])
+        table = a.find_parent("table")
+        area = {"tblUdata": "नगर निकाय", "tblRdata": "ब्लॉक"}.get(table.get("id") if table else None, "")
+        out.append({"name": name, "page": link[0], "val": link[1], "area": area})
+    if not out:
+        raise NFSAError("इस page पर न दुकानें मिलीं, न अगला level।", "parse")
+    return "places", out
